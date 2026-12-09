@@ -15,7 +15,8 @@ COPY server/ ./
 COPY --from=client /app/client/dist /app/client/dist
 RUN mkdir -p /data/uploads /data/backups && chown -R node:node /data
 ENV UPLOAD_DIR=/data/uploads BACKUP_DIR=/data/backups CLIENT_DIST=/app/client/dist PORT=4000
-USER node
+# Bermula sebagai root hanya untuk menyediakan folder volum storan, kemudian src/index.js
+# menukar kepada pengguna 'node' sebelum aplikasi dijalankan (lihat dropPrivileges).
 EXPOSE 4000
-HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://localhost:4000/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://localhost:${PORT}/api/health || exit 1
 CMD ["node", "src/index.js"]
