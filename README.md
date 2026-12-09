@@ -94,6 +94,8 @@ npm run install:all
 cp server/.env.example server/.env    # tetapkan DATABASE_URL, ADMIN_PASSWORD
 npm --prefix server run seed           # migrasi + data asas + akaun 'admin'
 npm run seed:demo                      # (pilihan) akaun & data DEMO — kata laluan Demo1234
+                                       #   termasuk 10 stok, transaksi Jan–Dis & 5 permohonan (melalui API sebenar)
+                                       #   JANGAN jalankan pada pangkalan data produksi
 
 # 3. Jalankan (dua terminal)
 npm run dev:server      # API di http://localhost:4000

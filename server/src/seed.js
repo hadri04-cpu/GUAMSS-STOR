@@ -93,7 +93,10 @@ if (require.main === module) {
   (async () => {
     await migrate();
     await seedBase();
-    if (process.argv.includes('--demo')) await seedDemo();
+    if (process.argv.includes('--demo')) {
+      await seedDemo();
+      await require('./demoData').seedDemoTransactions();
+    }
     await pool.end();
   })().catch((e) => { console.error(e); process.exit(1); });
 }

@@ -109,10 +109,14 @@ function renderPdf(model) {
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
     doc.switchToPage(i);
-    const y = doc.page.height - doc.page.margins.bottom + 16;
+    const savedBottom = doc.page.margins.bottom;
+    const y = doc.page.height - savedBottom + 16;
+    // Tulis di luar margin bawah tanpa mencetuskan halaman baharu automatik PDFKit.
+    doc.page.margins.bottom = 0;
     doc.font('Helvetica').fontSize(7).fillColor('#666');
     doc.text(`GUAMSS e-STOR  |  Dicetak pada: ${model.printed_at}${model.printed_by ? `  oleh ${model.printed_by}` : ''}`, left, y, { width: width / 1.4, lineBreak: false });
     doc.text(`Halaman ${i - range.start + 1} / ${range.count}`, left, y, { width, align: 'right', lineBreak: false });
+    doc.page.margins.bottom = savedBottom;
   }
   doc.end();
   return doc;

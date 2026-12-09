@@ -224,6 +224,9 @@ test('11. Jana KEW.PS-1, PS-3, PS-4, PS-8, PS-14 (JSON, PDF, Excel)', async () =
     assert.equal(pdf.status, 200);
     const buf = Buffer.from(await pdf.arrayBuffer());
     assert.equal(buf.subarray(0, 4).toString(), '%PDF');
+    // Kaki halaman tidak boleh mencetuskan halaman kosong tambahan.
+    const pages = (buf.toString('latin1').match(/\/Type \/Page\b/g) || []).length;
+    assert.ok(pages <= 2, `${u}: ${pages} halaman untuk dokumen kecil`);
     const xl = await coord.req('GET', `${u}${sep}format=xlsx`, undefined, { raw: true });
     assert.equal(xl.status, 200);
     assert.equal(Buffer.from(await xl.arrayBuffer()).subarray(0, 2).toString(), 'PK');
