@@ -116,6 +116,8 @@ Akaun `admin` wajib menukar kata laluan semasa log masuk pertama.
 
 ## 8. Deployment produksi
 
+> 📘 **Panduan langkah demi langkah (Railway, tanpa urus pelayan): [PANDUAN-HOSTING.md](PANDUAN-HOSTING.md)**
+
 ```bash
 cp .env.example .env      # isi DB_PASSWORD & ADMIN_PASSWORD yang kuat
 docker compose up -d --build
