@@ -54,6 +54,9 @@ Kawalan akses dikuatkuasakan di **pelayan** (bukan sekadar menyembunyikan menu).
 * Status tambahan **"Dikeluarkan"** digunakan antara pengeluaran disahkan dan pengesahan penerimaan oleh pemohon
   (pemohon menerima notifikasi + peringatan berkala).
 * "Menunggu Pengeluaran" = pengeluaran disimpan sebagai draf (stok sedang disediakan).
+* **Pengeluaran separa:** jika hanya sebahagian kuantiti diluluskan dikeluarkan, permohonan kembali ke status
+  *Diluluskan* selepas pemohon mengesahkan penerimaan, supaya baki boleh dikeluarkan kemudian. Penyelaras boleh
+  memilih **Tutup Baki** untuk menutup baki yang tidak akan dikeluarkan (permohonan ditandakan *Selesai*).
 
 ## 5. Pengiraan stok
 
@@ -62,6 +65,9 @@ Kawalan akses dikuatkuasakan di **pelayan** (bukan sekadar menyembunyikan menu).
   **dilindungi trigger** — tidak boleh dikemas kini atau dipadam.
 * **Kaedah penilaian boleh dikonfigurasi**: *Purata wajaran bergerak* (lalai) atau *FIFO*, pada peringkat stor atau setiap stok.
   Sahkan kaedah dengan tatacara kewangan yang berkuat kuasa.
+* Transaksi bertarikh lampau: pengeluaran disemak terhadap baki **pada tarikh itu dan semua tarikh selepasnya** —
+  baki tidak boleh negatif pada mana-mana tarikh (bukan sekadar baki hari ini). Kad stok dan sejarah transaksi
+  disusun mengikut tarikh transaksi dengan baki berjalan dikira semula.
 * Transaksi serentak: baris stok dikunci (`SELECT … FOR UPDATE`), kekangan `CHECK (current_qty >= 0)` sebagai benteng terakhir.
 * Transaksi berganda: kunci idempotensi pada penerimaan/pengeluaran/pelarasan (klik dua kali tidak menghasilkan rekod kedua).
 * Pembatalan/pembetulan: melalui transaksi pelarasan (`PL-…`) — rekod asal kekal.
@@ -132,7 +138,7 @@ createdb estor_test
 npm test        # TEST_DATABASE_URL lalai: postgres://estor:estor@localhost:5432/estor_test
 ```
 
-Ujian (`server/test/e2e.test.js`) dijalankan melalui API HTTP sebenar terhadap PostgreSQL dan meliputi semua keperluan Seksyen 18:
+Ujian (`server/test/e2e.test.js` dan `server/test/regression.test.js`, 23 ujian) dijalankan melalui API HTTP sebenar terhadap PostgreSQL dan meliputi semua keperluan Seksyen 18:
 
 | # | Ujian | Keputusan |
 |---|---|---|
@@ -146,6 +152,7 @@ Ujian (`server/test/e2e.test.js`) dijalankan melalui API HTTP sebenar terhadap P
 | 14 | Audit log (data sebelum/selepas, tidak boleh diubah) | ✅ |
 | 15 | Sandaran & pemulihan (termasuk jujukan ID selepas pemulihan) | ✅ |
 | + | Stok tidak mencukupi, transaksi berganda, pembatalan, 2 pengguna serentak, tutup tahun | ✅ |
+| + | Transaksi bertarikh lampau tidak menghasilkan baki negatif, kad stok ikut tarikh, pengeluaran separa & tutup baki | ✅ |
 
 Aliran UI penuh (log masuk → daftar stok → terima → keluar → mohon → lulus → keluar → sahkan terima) turut diuji dalam
 pelayar Chromium (desktop & telefon).
