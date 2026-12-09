@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy-50: #f0f4f9;
+  --color-navy-100: #dbe4ef;
+  --color-navy-200: #b9cadf;
+  --color-navy-300: #8eaac9;
+  --color-navy-400: #5f82ab;
+  --color-navy-500: #3f6390;
+  --color-navy-600: #2f4e76;
+  --color-navy-700: #1e3a5f;
+  --color-navy-800: #172e4c;
+  --color-navy-900: #10213a;
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+}
+
+html, body, #root { height: 100%; }
+body { @apply bg-slate-100 text-slate-800 antialiased; }
+
+@layer components {
+  .input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm outline-none transition focus:border-navy-500 focus:ring-2 focus:ring-navy-200 disabled:bg-slate-100 disabled:text-slate-500; }
+  .label { @apply mb-1 block text-sm font-medium text-slate-700; }
+  .card { @apply rounded-xl border border-slate-200 bg-white shadow-sm; }
+  .th { @apply whitespace-nowrap bg-slate-50 px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-600; }
+  .td { @apply px-3 py-2.5 text-sm align-top; }
+}
+
+/* Cetakan dokumen */
+@media print {
+  body { background: white; }
+  .no-print { display: none !important; }
+  .print-area { box-shadow: none !important; border: none !important; padding: 0 !important; margin: 0 !important; }
+  @page { size: A4; margin: 12mm; }
+}
+.doc-table { border-collapse: collapse; width: 100%; }
+.doc-table th, .doc-table td { border: 1px solid #8a97a8; padding: 3px 5px; font-size: 11px; vertical-align: top; }
+.doc-table th { background: #e8edf3; color: #0f2440; font-weight: 600; text-align: center; }

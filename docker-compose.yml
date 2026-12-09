@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: estor
+      POSTGRES_USER: estor
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Tetapkan DB_PASSWORD dalam fail .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U estor"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://estor:${DB_PASSWORD}@db:5432/estor
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Tetapkan ADMIN_PASSWORD dalam fail .env}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    ports:
+      - "${APP_PORT:-4000}:4000"
+    volumes:
+      - appdata:/data
+
+volumes:
+  pgdata:
+  appdata:
