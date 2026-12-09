@@ -270,9 +270,12 @@ async function buildReport(type, q, user) {
     }
     case 'sejarah': {
       params.push(range.from, range.to);
-      const { rows } = await query(`SELECT t.*, i.stock_code, i.name, i.unit, u.full_name AS user_name FROM stock_transactions t
+      // Baki selepas transaksi dikira mengikut tarikh (per stok), termasuk transaksi sebelum julat.
+      const { rows } = await query(`SELECT t.*, i.stock_code, i.name, i.unit, u.full_name AS user_name FROM (
+          SELECT st.*, SUM(st.direction*st.qty) OVER (PARTITION BY st.item_id ORDER BY st.txn_date, st.id) AS run_qty
+          FROM stock_transactions st WHERE st.txn_date <= $2) t
         JOIN stock_items i ON i.id=t.item_id LEFT JOIN users u ON u.id=t.created_by
-        WHERE t.txn_date BETWEEN $1 AND $2 ${itemFilter(c, params)} ORDER BY t.id LIMIT 5000`, params);
+        WHERE t.txn_date BETWEEN $1 AND $2 ${itemFilter(c, params)} ORDER BY t.txn_date, t.id LIMIT 5000`, params);
       model.orientation = 'landscape';
       model.sections.push({ columns: [
         { key: 'txn_date', label: 'Tarikh', width: 0.8, format: 'date' }, { key: 'ref_no', label: 'No. Rujukan', width: 1.1 },
@@ -280,7 +283,7 @@ async function buildReport(type, q, user) {
         { key: 'qty_signed', label: 'Kuantiti', width: 0.7, format: 'qty' }, { key: 'total_value', label: 'Nilai (RM)', width: 0.9, format: 'money' },
         { key: 'balance_qty', label: 'Baki', width: 0.7, format: 'qty' }, { key: 'party', label: 'Pihak', width: 1.3 },
         { key: 'user_name', label: 'Pengguna', width: 1.1 }, { key: 'created_at', label: 'Direkod', width: 1, format: 'datetime' },
-      ], rows: rows.map((r) => ({ ...r, qty_signed: r.direction * r.qty })) });
+      ], rows: rows.map((r) => ({ ...r, balance_qty: r.run_qty, qty_signed: r.direction * r.qty })) });
       break;
     }
     default: throw bad('Jenis laporan tidak sah');

@@ -116,6 +116,7 @@ async function postOut(client, item, { qty, date, txnType, refType, refId, refNo
     throw conflict(`Baki stok tidak mencukupi bagi "${item.name}". Baki tersedia: ${item.current_qty} ${item.unit}, diminta: ${qty}.`,
       { item_id: item.id, available: item.current_qty, requested: qty });
   }
+  await assertHistoricalAvailability(client, item, qty, date);
   settings = settings || (await getSettings(client));
   const method = methodFor(item, settings);
   const lotResult = await consumeLots(client, item.id, qty, preferLot);
@@ -143,6 +144,30 @@ async function postOut(client, item, { qty, date, txnType, refType, refId, refNo
   });
   await checkLevels(client, item, before);
   return txn;
+}
+
+/**
+ * Transaksi keluar bertarikh lampau mesti tidak menjadikan baki negatif pada mana-mana tarikh.
+ * Contoh: terima 100 pada 1 Mac, keluar 50 bertarikh 1 Feb -> ditolak kerana baki pada 1 Feb ialah 0.
+ * Baki dikira mengikut tarikh transaksi (bukan susunan rekod), jadi transaksi baharu pada tarikh D
+ * mengurangkan baki pada D dan semua tarikh selepasnya.
+ */
+async function assertHistoricalAvailability(client, item, qty, dateStr) {
+  const { rows: [r] } = await client.query(
+    `SELECT
+       COALESCE((SELECT SUM(direction*qty) FROM stock_transactions WHERE item_id=$1 AND txn_date <= $2::date), 0) AS asof,
+       (SELECT MIN(bal) FROM (
+          SELECT txn_date, SUM(direction*qty) OVER (ORDER BY txn_date, id) AS bal FROM stock_transactions WHERE item_id=$1
+        ) x WHERE txn_date > $2::date) AS later_min`,
+    [item.id, dateStr]);
+  const available = Math.min(r.asof, r.later_min === null ? Infinity : r.later_min);
+  if (qty > available + 1e-9) {
+    const shown = Math.max(0, round(available, 3));
+    throw conflict(
+      `Baki stok "${item.name}" pada ${dateStr} dan selepasnya tidak mencukupi. Maksimum boleh dikeluarkan pada tarikh ini: ${shown} ${item.unit}, diminta: ${qty}. ` +
+      'Gunakan tarikh selepas penerimaan berkaitan.',
+      { item_id: item.id, available: shown, requested: qty, date: dateStr });
+  }
 }
 
 /** Hantar amaran apabila baki melintasi paras minimum atau habis. */

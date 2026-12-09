@@ -170,9 +170,15 @@ router.get('/:id', async (req, res) => {
 router.get('/:id/transactions', requireRole('ADMIN', 'PENYELARAS'), async (req, res) => {
   const id = int(req.params.id, 'ID', { required: true });
   const params = [id];
-  let sql = `SELECT t.*, u.full_name AS created_by_name FROM stock_transactions t LEFT JOIN users u ON u.id=t.created_by WHERE t.item_id=$1`;
-  if (req.query.year) { params.push(parseInt(req.query.year, 10)); sql += ` AND EXTRACT(YEAR FROM t.txn_date)=$${params.length}`; }
-  sql += ' ORDER BY t.id';
+  // Baki berjalan dikira mengikut tarikh transaksi (bukan susunan rekod) supaya transaksi bertarikh lampau berada di tempat betul.
+  // posted_balance_qty = baki semasa transaksi direkod (untuk rujukan audit).
+  let sql = `SELECT t.*, t.balance_qty AS posted_balance_qty, t.balance_value AS posted_balance_value,
+      SUM(t.direction*t.qty) OVER w AS run_qty, SUM(t.direction*t.total_value) OVER w AS run_value, u.full_name AS created_by_name
+    FROM stock_transactions t LEFT JOIN users u ON u.id=t.created_by WHERE t.item_id=$1
+    WINDOW w AS (ORDER BY t.txn_date, t.id)`;
+  sql = `SELECT x.*, x.run_qty AS balance_qty, x.run_value AS balance_value FROM (${sql}) x WHERE 1=1`;
+  if (req.query.year) { params.push(parseInt(req.query.year, 10)); sql += ` AND EXTRACT(YEAR FROM x.txn_date)=$${params.length}`; }
+  sql += ' ORDER BY x.txn_date, x.id';
   res.json((await query(sql, params)).rows);
 });
 

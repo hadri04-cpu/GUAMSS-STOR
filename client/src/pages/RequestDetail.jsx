@@ -17,7 +17,7 @@ const STEPS = [
 function stepIndex(status) {
   return { DRAF: -1, DIHANTAR: 0, DALAM_SEMAKAN: 1, DILULUSKAN: 2, DILULUSKAN_SEBAHAGIAN: 2, DITOLAK: 2, MENUNGGU_PENGELUARAN: 2, DIKELUARKAN: 3, SELESAI: 4, DIBATALKAN: -1 }[status];
 }
-const ACTION_LABEL = { SEMAK: 'Mula disemak', LULUS: 'Diluluskan', LULUS_SEBAHAGIAN: 'Diluluskan sebahagian', TOLAK: 'Ditolak', BATAL: 'Dibatalkan' };
+const ACTION_LABEL = { SEMAK: 'Mula disemak', LULUS: 'Diluluskan', LULUS_SEBAHAGIAN: 'Diluluskan sebahagian', TOLAK: 'Ditolak', BATAL: 'Dibatalkan', TUTUP_BAKI: 'Baki kelulusan ditutup' };
 
 export default function RequestDetail() {
   const { id } = useParams();
@@ -38,7 +38,7 @@ export default function RequestDetail() {
     if (!r) return;
     setApprove(Object.fromEntries(r.items.map((i) => [i.id, i.qty_approved ?? Math.min(i.qty_requested, i.current_qty ?? i.qty_requested)])));
     setIssueQty(Object.fromEntries(r.items.map((i) => [i.id, Math.max(0, (i.qty_approved || 0) - i.qty_issued)])));
-    setRecvQty(Object.fromEntries(r.items.map((i) => [i.id, i.qty_received ?? i.qty_issued])));
+    setRecvQty(Object.fromEntries(r.items.map((i) => [i.id, i.qty_issued]))); // kumulatif semua pengeluaran
     setIssueInfo((x) => ({ ...x, recipient_name: r.requester_name }));
   }, [r]);
 
@@ -49,6 +49,8 @@ export default function RequestDetail() {
   const canDecide = coord && ['DIHANTAR', 'DALAM_SEMAKAN'].includes(r.status);
   const canIssue = coord && ['DILULUSKAN', 'DILULUSKAN_SEBAHAGIAN'].includes(r.status);
   const canConfirm = owner && r.status === 'DIKELUARKAN';
+  // Sebahagian stok telah dikeluarkan: "batal" menutup baki kelulusan (permohonan diselesaikan).
+  const delivered = r.issues.some((s) => s.status === 'DISAHKAN');
   const draftIssue = r.issues.find((i) => i.status === 'DRAF');
   const act = async (fn, msg) => { try { await fn(); toast.success(msg); setModal(null); reload(); } catch (e) { toast.error(e.message); setModal(null); } };
   const si = stepIndex(r.status);
@@ -62,7 +64,7 @@ export default function RequestDetail() {
           {owner && r.status === 'DRAF' && <Button icon={Send} onClick={() => setModal('submit')}>Hantar Permohonan</Button>}
           {coord && r.status === 'DIHANTAR' && <Button variant="secondary" icon={Search} onClick={() => act(() => api.post(`/requests/${r.id}/review`), 'Permohonan dalam semakan')}>Mula Semakan</Button>}
           {((owner && ['DRAF', 'DIHANTAR'].includes(r.status)) || (coord && ['DIHANTAR', 'DALAM_SEMAKAN', 'DILULUSKAN', 'DILULUSKAN_SEBAHAGIAN'].includes(r.status))) &&
-            <Button variant="secondary" icon={XCircle} onClick={() => setModal('cancel')}>Batalkan</Button>}
+            <Button variant="secondary" icon={XCircle} onClick={() => setModal('cancel')}>{delivered ? 'Tutup Baki' : 'Batalkan'}</Button>}
         </>} />
 
       {/* Garis masa status */}
@@ -186,9 +188,9 @@ export default function RequestDetail() {
       <ConfirmModal open={modal === 'submit'} onClose={() => setModal(null)} title="Hantar permohonan?" confirmText="Hantar"
         message="Permohonan akan dihantar kepada Penyelaras Stor untuk semakan."
         onConfirm={() => act(() => api.post(`/requests/${r.id}/submit`), 'Permohonan dihantar')} />
-      <ConfirmModal open={modal === 'cancel'} onClose={() => setModal(null)} title="Batalkan permohonan?" variant="danger" confirmText="Batalkan" reasonLabel="Sebab (pilihan)"
-        message="Permohonan yang dibatalkan tidak boleh diaktifkan semula."
-        onConfirm={({ reason }) => act(() => api.post(`/requests/${r.id}/cancel`, { reason }), 'Permohonan dibatalkan')} />
+      <ConfirmModal open={modal === 'cancel'} onClose={() => setModal(null)} title={delivered ? 'Tutup baki permohonan?' : 'Batalkan permohonan?'} variant="danger" confirmText={delivered ? 'Tutup Baki' : 'Batalkan'} reasonLabel="Sebab (pilihan)"
+        message={delivered ? 'Baki kuantiti diluluskan yang belum dikeluarkan tidak akan dikeluarkan. Permohonan akan ditandakan Selesai.' : 'Permohonan yang dibatalkan tidak boleh diaktifkan semula.'}
+        onConfirm={({ reason }) => act(() => api.post(`/requests/${r.id}/cancel`, { reason }), delivered ? 'Baki permohonan ditutup' : 'Permohonan dibatalkan')} />
       <ConfirmModal open={modal === 'approve'} onClose={() => setModal(null)} title="Luluskan permohonan?" variant="success" confirmText="Luluskan"
         message={<ul className="list-disc pl-5">{r.items.map((i) => <li key={i.id}>{i.name}: {fmtQty(approve[i.id])} / {fmtQty(i.qty_requested)} {i.unit}</li>)}</ul>}
         onConfirm={() => act(() => api.post(`/requests/${r.id}/decide`, { decision: 'LULUS', notes: decisionNotes, version: r.version, items: r.items.map((i) => ({ id: i.id, qty_approved: approve[i.id] })) }), 'Keputusan direkodkan & pemohon dimaklumkan')} />

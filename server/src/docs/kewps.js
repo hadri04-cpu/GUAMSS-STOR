@@ -76,20 +76,25 @@ async function ps3(itemId, year, user) {
   const { rows: [it] } = await query(`SELECT i.*, c.name AS category_name, l.name AS location_name FROM stock_items i
     JOIN stock_categories c ON c.id=i.category_id LEFT JOIN stock_locations l ON l.id=i.location_id WHERE i.id=$1 AND i.deleted_at IS NULL`, [itemId]);
   if (!it) throw notFound('Stok tidak dijumpai');
-  const { rows: txns } = await query(`SELECT * FROM stock_transactions WHERE item_id=$1 AND EXTRACT(YEAR FROM txn_date)=$2 ORDER BY id`, [itemId, year]);
+  const { rows: txns } = await query(`SELECT * FROM stock_transactions WHERE item_id=$1 AND EXTRACT(YEAR FROM txn_date)=$2 ORDER BY txn_date, id`, [itemId, year]);
   // baki bawa hadapan = transaksi sebelum tahun ini
   const { rows: [bf] } = await query(`SELECT COALESCE(SUM(direction*qty),0) AS qty, COALESCE(SUM(direction*total_value),0) AS value
     FROM stock_transactions WHERE item_id=$1 AND txn_date < $2::date`, [itemId, `${year}-01-01`]);
   const TYPE = { BAKI_AWAL: 'Baki Awal', TERIMAAN: 'Terimaan', KELUARAN: 'Keluaran', PELARASAN_TAMBAH: 'Pelarasan (+)',
     PELARASAN_KURANG: 'Pelarasan (-)', BATAL_TERIMAAN: 'Batal Terimaan', BATAL_KELUARAN: 'Batal Keluaran' };
   const rows = [{ date: '', ref: '', party: 'Baki dibawa ke hadapan', bal_qty: bf.qty, bal_value: bf.value, _bold: true }];
+  // Baki berjalan dikira mengikut tarikh transaksi (transaksi bertarikh lampau diletakkan pada tempat yang betul).
+  let runQty = bf.qty;
+  let runValue = bf.value;
   for (const t of txns) {
     const isIn = t.direction === 1;
+    runQty = round(runQty + t.direction * t.qty, 3);
+    runValue = round(runValue + t.direction * t.total_value, 2);
     rows.push({
       date: t.txn_date, ref: t.ref_no, type: TYPE[t.txn_type] || t.txn_type, party: t.party || t.notes || '',
       in_qty: isIn ? t.qty : null, in_cost: isIn ? t.unit_cost : null, in_value: isIn ? t.total_value : null,
       out_qty: !isIn ? t.qty : null, out_cost: !isIn ? t.unit_cost : null, out_value: !isIn ? t.total_value : null,
-      bal_qty: t.balance_qty, bal_value: t.balance_value,
+      bal_qty: runQty, bal_value: runValue,
     });
   }
   const yp = (await yearlyPosition(year, { itemId }))[0];

@@ -52,6 +52,12 @@ async function loadRequest(id, user) {
   return r;
 }
 
+/** Status kelulusan terakhir (Diluluskan / Diluluskan Sebahagian). */
+async function approvalStatus(c, requestId) {
+  const { rows: [last] } = await c.query(`SELECT action FROM stock_approvals WHERE request_id=$1 AND action IN ('LULUS','LULUS_SEBAHAGIAN') ORDER BY id DESC LIMIT 1`, [requestId]);
+  return last && last.action === 'LULUS_SEBAHAGIAN' ? 'DILULUSKAN_SEBAHAGIAN' : 'DILULUSKAN';
+}
+
 router.get('/:id', async (req, res) => {
   res.json(await loadRequest(int(req.params.id, 'ID', { required: true }), req.user));
 });
@@ -155,14 +161,18 @@ router.post('/:id/cancel', async (req, res) => {
     if (!(owner && ownerAllowed.includes(rq.status)) && !(coordinator && coordAllowed.includes(rq.status))) {
       throw conflict(`Permohonan berstatus ${STATUS_LABEL[rq.status]} tidak boleh dibatalkan`);
     }
-    const open = await c.query(`SELECT 1 FROM stock_issues WHERE request_id=$1 AND status <> 'DIBATALKAN'`, [id]);
+    const open = await c.query(`SELECT 1 FROM stock_issues WHERE request_id=$1 AND (status='DRAF' OR (status='DISAHKAN' AND received_confirmed_at IS NULL))`, [id]);
     if (open.rowCount) throw conflict('Terdapat pengeluaran bagi permohonan ini. Batalkan pengeluaran terlebih dahulu.');
-    await c.query(`UPDATE stock_requests SET status='DIBATALKAN', decision_notes=COALESCE($2, decision_notes), updated_at=now(), version=version+1 WHERE id=$1`, [id, reason]);
-    await c.query(`INSERT INTO stock_approvals(request_id, approver_id, action, notes) VALUES ($1,$2,'BATAL',$3)`, [id, req.user.id, reason]);
+    // Sebahagian stok telah dikeluarkan & diterima: baki kelulusan ditutup dan permohonan diselesaikan (bukan dibatalkan).
+    const delivered = (await c.query(`SELECT 1 FROM stock_issues WHERE request_id=$1 AND status='DISAHKAN'`, [id])).rowCount > 0;
+    const next = delivered ? 'SELESAI' : 'DIBATALKAN';
+    await c.query(`UPDATE stock_requests SET status=$3, decision_notes=COALESCE($2, decision_notes), updated_at=now(), version=version+1 WHERE id=$1`, [id, reason, next]);
+    await c.query(`INSERT INTO stock_approvals(request_id, approver_id, action, notes) VALUES ($1,$2,$3,$4)`, [id, req.user.id, delivered ? 'TUTUP_BAKI' : 'BATAL', reason]);
     if (!owner) {
-      await notifyUsers(c, [rq.requester_id], { type: 'PERMOHONAN_DIBATALKAN', title: `Permohonan ${rq.request_no} dibatalkan`, message: reason, link: `/permohonan/${id}` });
+      await notifyUsers(c, [rq.requester_id], { type: 'PERMOHONAN_DIBATALKAN',
+        title: delivered ? `Baki permohonan ${rq.request_no} ditutup` : `Permohonan ${rq.request_no} dibatalkan`, message: reason, link: `/permohonan/${id}` });
     }
-    await audit(c, req, { action: 'BATAL_PERMOHONAN', entity: 'stock_requests', entityId: id, refNo: rq.request_no, before: { status: rq.status }, after: { status: 'DIBATALKAN', reason } });
+    await audit(c, req, { action: delivered ? 'TUTUP_BAKI_PERMOHONAN' : 'BATAL_PERMOHONAN', entity: 'stock_requests', entityId: id, refNo: rq.request_no, before: { status: rq.status }, after: { status: next, reason } });
   });
   res.json({ ok: true });
 });
@@ -296,11 +306,16 @@ router.post('/:id/confirm-receipt', async (req, res) => {
       if (q > ri.qty_issued) throw bad('Kuantiti diterima tidak boleh melebihi kuantiti dikeluarkan');
       await c.query('UPDATE stock_request_items SET qty_received=$2 WHERE id=$1', [ri.id, q]);
     }
-    await c.query(`UPDATE stock_requests SET status='SELESAI', received_confirmed_at=now(), notes=COALESCE($2, notes), updated_at=now(), version=version+1 WHERE id=$1`,
-      [id, str(req.body.notes, 'Catatan', { max: 1000 })]);
+    // Jika masih ada kuantiti diluluskan yang belum dikeluarkan (pengeluaran separa), permohonan kembali ke status
+    // kelulusan supaya Penyelaras boleh mengeluarkan baki kemudian; jika tidak, permohonan selesai.
+    const outstanding = ris.some((ri) => round((ri.qty_approved || 0) - ri.qty_issued, 3) > 0);
+    const next = outstanding ? await approvalStatus(c, id) : 'SELESAI';
+    await c.query(`UPDATE stock_requests SET status=$3, received_confirmed_at=now(), notes=COALESCE($2, notes), updated_at=now(), version=version+1 WHERE id=$1`,
+      [id, str(req.body.notes, 'Catatan', { max: 1000 }), next]);
     await c.query(`UPDATE stock_issues SET received_confirmed_at=now(), received_confirmed_by=$2 WHERE request_id=$1 AND status='DISAHKAN' AND received_confirmed_at IS NULL`, [id, req.user.id]);
-    await notifyRoles(c, ['PENYELARAS'], { type: 'PENERIMAAN_DISAHKAN', title: `Penerimaan disahkan: ${rq.request_no}`, message: `${rq.requester_name} telah mengesahkan penerimaan stok.`, link: `/permohonan/${id}` });
-    await audit(c, req, { action: 'SAHKAN_PENERIMAAN_PEMOHON', entity: 'stock_requests', entityId: id, refNo: rq.request_no, before: { status: rq.status }, after: { status: 'SELESAI' } });
+    await notifyRoles(c, ['PENYELARAS'], { type: 'PENERIMAAN_DISAHKAN', title: `Penerimaan disahkan: ${rq.request_no}`,
+      message: `${rq.requester_name} telah mengesahkan penerimaan stok.${outstanding ? ' Masih ada baki kuantiti diluluskan yang belum dikeluarkan.' : ''}`, link: `/permohonan/${id}` });
+    await audit(c, req, { action: 'SAHKAN_PENERIMAAN_PEMOHON', entity: 'stock_requests', entityId: id, refNo: rq.request_no, before: { status: rq.status }, after: { status: next } });
   });
   res.json({ ok: true });
 });
